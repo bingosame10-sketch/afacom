@@ -6,7 +6,7 @@ import articleRoutes from './routes/articleRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import fashionRoutes from './routes/fashionRoutes.js';
 import forumRoutes from './routes/forumRoutes.js';
-import { getBannerImages, updateBannerImages, uploadBannerImage } from './controllers/settingsController.js'; // Ajout de uploadBannerImage
+import { getBannerImages, updateBannerImages, uploadMediaImage } from './controllers/settingsController.js';
 import { loginAdmin } from './controllers/adminController.js';
 import { requireAdmin } from './middleware/requireAdmin.js';
 
@@ -14,7 +14,16 @@ const app = express();
 const port = Number(process.env.PORT ?? 4000);
 
 // Configuration de multer pour stocker temporairement le fichier en mémoire
-const upload = multer({ limits: { fileSize: 5 * 1024 * 1024 } }); // Limite à 5Mo par image
+const upload = multer({
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_request, file, callback) => {
+    if (!file.mimetype.startsWith('image/')) {
+      callback(new Error('Seules les images sont acceptées'));
+      return;
+    }
+    callback(null, true);
+  },
+}); // Limite à 5Mo par image
 
 const allowedOrigins = [
   'https://afac-ahead.com',
@@ -56,8 +65,17 @@ app.use('/api/forum', forumRoutes);
 app.get('/api/settings/banner', getBannerImages);
 app.put('/api/settings/banner', requireAdmin, updateBannerImages);
 
-// --- NOUVEL ENDPOINT D'UPLOAD VERS SUPABASE STORAGE ---
-app.post('/api/settings/banner/upload', requireAdmin, upload.single('image'), uploadBannerImage);
+app.post('/api/media/upload', requireAdmin, upload.single('image'), uploadMediaImage);
+app.post('/api/settings/banner/upload', requireAdmin, upload.single('image'), uploadMediaImage);
+
+app.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
+  if (error instanceof multer.MulterError || (error instanceof Error && error.message === 'Seules les images sont acceptées')) {
+    const message = error instanceof Error ? error.message : 'Fichier invalide';
+    response.status(400).json({ error: message });
+    return;
+  }
+  next(error);
+});
 
 app.use((_request, response) => {
   response.status(404).json({ error: 'Route not found' });

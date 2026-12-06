@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Article } from '../types';
-import { updateBannerImages, createArticle, deleteArticle } from '../services/api';
+import React, { useEffect, useState } from 'react';
+import { Article, ArticleCategory } from '../types';
+import { updateBannerImages, createArticle, deleteArticle, fetchAdminArticles, uploadMediaImage } from '../services/api';
 
 interface AdminPanelProps {
   articles: Article[];
@@ -14,23 +14,74 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ articles, bannerImages, 
 
   // Champs du formulaire Article
   const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState<any>('Histoire Royale');
+  const [newCategory, setNewCategory] = useState<ArticleCategory>('Histoire Royale');
   const [coverImage, setCoverImage] = useState('');
   const [leadParagraph, setLeadParagraph] = useState('');
+  const [articleContent, setArticleContent] = useState('');
+  const [isCreatingArticle, setIsCreatingArticle] = useState(false);
+  const [adminArticles, setAdminArticles] = useState(articles);
+  const [isLoadingArticles, setIsLoadingArticles] = useState(true);
+  const [articleListError, setArticleListError] = useState('');
 
   // Champ image pour la boutique
   const [productImage, setProductImage] = useState('');
 
+  const refreshAdminArticles = async () => {
+    setIsLoadingArticles(true);
+    setArticleListError('');
+    try {
+      setAdminArticles(await fetchAdminArticles());
+    } catch (error) {
+      setArticleListError(error instanceof Error ? error.message : 'Impossible de charger les articles.');
+    } finally {
+      setIsLoadingArticles(false);
+    }
+  };
+
+  useEffect(() => {
+    setImages(bannerImages);
+  }, [bannerImages]);
+
+  useEffect(() => {
+    void refreshAdminArticles();
+  }, []);
+
   // Fonction pour convertir le fichier image importé de la galerie en Base64
   const handleImageUpload = (file: File, callback: (base64: string) => void) => {
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert('L’image ne doit pas dépasser 5 Mo.');
+      return;
+    }
+
     const reader = new FileReader();
     reader.onloadend = () => {
       if (typeof reader.result === 'string') {
         callback(reader.result);
+      } else {
+        alert('Impossible de lire cette image.');
       }
     };
+    reader.onerror = () => alert('Impossible de lire cette image.');
     reader.readAsDataURL(file);
+  };
+
+  const handleMediaUpload = async (file: File, callback: (url: string) => void) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Le fichier sélectionné doit être une image.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      alert('L’image ne doit pas dépasser 5 Mo.');
+      return;
+    }
+
+    try {
+      callback(await uploadMediaImage(file));
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Impossible de téléverser cette image.');
+    }
   };
 
   const handleSaveBanner = async () => {
@@ -45,27 +96,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ articles, bannerImages, 
 
   const handleCreateArticle = async (e: React.FormEvent) => {
     e.preventDefault();
+    setIsCreatingArticle(true);
     try {
       await createArticle({
         title: newTitle,
         category: newCategory,
-        cover_image: coverImage,
-        lead_paragraph: leadParagraph,
+        coverImage,
+        subtitle: leadParagraph,
+        leadParagraph,
+        content: articleContent.split(/\r?\n\s*\r?\n/).map((paragraph) => paragraph.trim()).filter(Boolean),
         author: { name: 'Admin', role: 'Éditeur', avatar: '' },
-        content: [leadParagraph],
         tags: ['Admin'],
       });
       setNewTitle('');
       setCoverImage('');
       setLeadParagraph('');
-      alert('Article créé avec succès !');
+      setArticleContent('');
+      await refreshAdminArticles();
       onRefresh();
+      alert('Article créé avec succès !');
     } catch (error) {
       alert(
         error instanceof Error
           ? `Création impossible : ${error.message}`
           : 'Création impossible : erreur inconnue'
       );
+    } finally {
+      setIsCreatingArticle(false);
     }
   };
 
@@ -73,6 +130,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ articles, bannerImages, 
     if (confirm('Voulez-vous vraiment supprimer cet article ?')) {
       try {
         await deleteArticle(id);
+        await refreshAdminArticles();
         onRefresh();
       } catch (error) {
         alert('Erreur lors de la suppression');
@@ -142,7 +200,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ articles, bannerImages, 
                 <label className="block text-xs font-mono uppercase text-gray-600 mb-1">Catégorie</label>
                 <select
                   value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value as any)}
+                  onChange={(e) => setNewCategory(e.target.value as ArticleCategory)}
                   className="w-full border border-[#E5E2DE] p-2 text-sm bg-white focus:outline-none focus:border-[#002395]"
                 >
                   <option value="Histoire Royale">Histoire Royale</option>
@@ -163,7 +221,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ articles, bannerImages, 
                   accept="image/*"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) handleImageUpload(file, setCoverImage);
+                    if (file) void handleMediaUpload(file, setCoverImage);
                   }}
                   className="w-full text-xs text-gray-600 file:mr-4 file:py-2 file:px-4 file:border-0 file:text-xs file:font-mono file:bg-[#1A1A1A] file:text-white hover:file:bg-[#002395] cursor-pointer"
                 />
@@ -188,11 +246,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ articles, bannerImages, 
                   onChange={(e) => setLeadParagraph(e.target.value)}
                   className="w-full border border-[#E5E2DE] p-2 text-sm bg-white h-24 focus:outline-none focus:border-[#002395]"
                   placeholder="Texte d'introduction..."
+                  required
                 />
               </div>
 
-              <button type="submit" className="bg-[#002395] text-white px-5 py-2 text-xs font-mono uppercase tracking-wider font-bold hover:bg-[#1A1A1A] transition-colors">
-                Enregistrer l'article
+              <div>
+                <label className="block text-xs font-mono uppercase text-gray-600 mb-1">Contenu de l'article</label>
+                <textarea
+                  value={articleContent}
+                  onChange={(e) => setArticleContent(e.target.value)}
+                  className="w-full border border-[#E5E2DE] p-2 text-sm bg-white min-h-40 focus:outline-none focus:border-[#002395]"
+                  placeholder="Rédigez le contenu. Séparez les paragraphes par une ligne vide."
+                  required
+                />
+              </div>
+
+              <button type="submit" disabled={isCreatingArticle} className="bg-[#002395] text-white px-5 py-2 text-xs font-mono uppercase tracking-wider font-bold hover:bg-[#1A1A1A] transition-colors disabled:cursor-wait disabled:opacity-60">
+                {isCreatingArticle ? 'Enregistrement...' : 'Enregistrer et publier l’article'}
               </button>
             </form>
           </div>
@@ -200,13 +270,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ articles, bannerImages, 
           {/* Liste des articles enregistrés */}
           <div className="p-4 border border-[#E5E2DE] bg-[#FDFCFB]">
             <h3 className="font-serif font-bold text-lg text-[#1A1A1A] mb-3">
-              Articles Enregistrés ({articles.length})
+              Articles Enregistrés ({adminArticles.length})
             </h3>
             <div className="divide-y divide-[#E5E2DE] max-h-96 overflow-y-auto">
-              {articles.length === 0 ? (
+              {articleListError ? (
+                <p className="py-2 text-sm text-red-700">{articleListError}</p>
+              ) : isLoadingArticles ? (
+                <p className="py-2 text-sm text-gray-500">Chargement des articles...</p>
+              ) : adminArticles.length === 0 ? (
                 <p className="text-sm text-gray-500 py-2">Aucun article enregistré.</p>
               ) : (
-                articles.map((item) => (
+                adminArticles.map((item) => (
                   <div key={item.id} className="py-3 flex items-center justify-between gap-4 text-sm">
                     <div className="flex items-center gap-3">
                       {item.coverImage ? (
@@ -288,9 +362,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ articles, bannerImages, 
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) {
-                      handleImageUpload(file, (base64) => {
+                      void handleMediaUpload(file, (url) => {
                         const updated = [...images];
-                        updated[idx] = base64;
+                        updated[idx] = url;
                         setImages(updated);
                       });
                     }

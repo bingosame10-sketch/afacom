@@ -5,10 +5,31 @@ create table if not exists articles (
   excerpt text,
   content text not null,
   cover_image_url text,
+  category text not null default 'Histoire Royale',
+  read_time text not null default '',
+  author jsonb not null default '{"name":"AFAC AHEAD","role":"Rédaction","avatar":""}'::jsonb,
+  publish_date date,
+  lead_paragraph text not null default '',
+  historical_highlights text[] not null default '{}',
+  historical_era text not null default '',
+  region text not null default '',
+  related_fabric text,
+  tags text[] not null default '{}',
   published boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table articles add column if not exists category text not null default 'Histoire Royale';
+alter table articles add column if not exists read_time text not null default '';
+alter table articles add column if not exists author jsonb not null default '{"name":"AFAC AHEAD","role":"Rédaction","avatar":""}'::jsonb;
+alter table articles add column if not exists publish_date date;
+alter table articles add column if not exists lead_paragraph text not null default '';
+alter table articles add column if not exists historical_highlights text[] not null default '{}';
+alter table articles add column if not exists historical_era text not null default '';
+alter table articles add column if not exists region text not null default '';
+alter table articles add column if not exists related_fabric text;
+alter table articles add column if not exists tags text[] not null default '{}';
 
 create table if not exists products (
   id uuid primary key default gen_random_uuid(),
@@ -58,6 +79,7 @@ alter table forum_posts enable row level security;
 alter table site_settings enable row level security;
 alter table admin_users enable row level security;
 
+drop policy if exists "Public can read published articles" on articles;
 create policy "Public can read published articles"
   on articles for select using (published = true);
 

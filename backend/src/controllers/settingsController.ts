@@ -29,7 +29,12 @@ export const updateBannerImages = async (req: Request, res: Response) => {
   }
 
   try {
-    const { bannerImages } = req.body;
+    const { bannerImages } = req.body as { bannerImages?: unknown };
+    if (!Array.isArray(bannerImages) || !bannerImages.every((image) => typeof image === 'string')) {
+      res.status(400).json({ error: 'bannerImages doit être un tableau de chaînes' });
+      return;
+    }
+
     const { data, error } = await supabase
       .from('site_settings')
       .upsert({ id: 'banner', banner_images: bannerImages, updated_at: new Date().toISOString() })
@@ -43,7 +48,7 @@ export const updateBannerImages = async (req: Request, res: Response) => {
   }
 };
 
-export async function uploadBannerImage(request: Request, response: Response) {
+export async function uploadMediaImage(request: Request, response: Response) {
   if (!supabase) {
     response.status(503).json({ error: 'Supabase is not configured' });
     return;
@@ -57,7 +62,7 @@ export async function uploadBannerImage(request: Request, response: Response) {
     }
 
     const fileExt = file.originalname.split('.').pop();
-    const fileName = `banner-${Date.now()}.${fileExt}`;
+    const fileName = `media-${Date.now()}.${fileExt}`;
     const filePath = `${fileName}`;
 
     // Upload vers le bucket Supabase Storage (nommé 'media')

@@ -27,7 +27,6 @@ export async function loginAdmin(request: Request, response: Response) {
       .maybeSingle();
 
     if (adminError || !admin) {
-      await supabase.auth.signOut();
       response.status(403).json({ error: 'This email is not an administrator' });
       return;
     }

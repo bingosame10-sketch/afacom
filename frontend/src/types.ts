@@ -1,16 +1,25 @@
 export type TabType = 'mode' | 'art' | 'produits' | 'dons';
 
+export type ArticleCategory =
+  | 'Histoire Royale'
+  | 'Peuples & Civilisations'
+  | 'Diaspora & Identité'
+  | 'Art & Artisanat'
+  | 'Figures Historiques';
+
+export interface ArticleAuthor {
+  name: string;
+  role: string;
+  avatar: string;
+}
+
 export interface Article {
   id: string;
   title: string;
   subtitle: string;
-  category: 'Histoire Royale' | 'Peuples & Civilisations' | 'Diaspora & Identité' | 'Art & Artisanat' | 'Figures Historiques';
+  category: ArticleCategory;
   readTime: string;
-  author: {
-    name: string;
-    role: string;
-    avatar: string;
-  };
+  author: ArticleAuthor;
   publishDate: string;
   coverImage: string;
   leadParagraph: string;
@@ -19,6 +28,17 @@ export interface Article {
   historicalEra: string;
   region: string;
   relatedFabric?: string;
+  tags: string[];
+}
+
+export interface CreateArticleInput {
+  title: string;
+  subtitle: string;
+  category: ArticleCategory;
+  coverImage: string;
+  leadParagraph: string;
+  content: string[];
+  author: ArticleAuthor;
   tags: string[];
 }
 

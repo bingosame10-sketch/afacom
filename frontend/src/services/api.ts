@@ -1,16 +1,10 @@
-import { Article, FashionFabric, Product } from '../types';
+import { Article, ArticleCategory, CreateArticleInput, FashionFabric, Product } from '../types';
 
 // Fallback direct vers Render si VITE_API_URL n'est pas configuré dans l'environnement de build (ex: Vercel)
 const API_URL = import.meta.env.VITE_API_URL || 'https://afacom.onrender.com/api';
 
 const adminHeaders = (): Record<string, string> => {
   const token = window.localStorage.getItem('afacom_admin_token');
-
-  console.log("Jeton d'authentification :", token ? "Présent ✅" : "ABSENT ❌");
-
-  if (!token) {
-    console.error("ATTENTION : Aucun token admin trouvé dans le localStorage ! Réauthentification nécessaire.");
-  }
 
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
@@ -67,33 +61,70 @@ export const updateBannerImages = async (bannerImages: string[]) => {
   return response.json();
 };
 
-// --- Articles ---
-export const fetchArticles = async (): Promise<Article[]> => {
-  const response = await fetch(`${API_URL}/articles`);
+export const uploadMediaImage = async (file: File): Promise<string> => {
+  const formData = new FormData();
+  formData.append('image', file);
+
+  const response = await adminFetch(`${API_URL}/media/upload`, {
+    method: 'POST',
+    headers: adminHeaders(),
+    body: formData,
+  });
+  const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error('Erreur lors de la récupération des articles');
+    throw new Error(result.error ?? 'Erreur lors du téléversement de l’image');
   }
-  const records = await response.json();
-  return records.map((record: any) => ({
+  if (typeof result.url !== 'string' || !result.url) {
+    throw new Error('Le serveur n’a pas retourné l’URL de l’image téléversée.');
+  }
+  return result.url;
+};
+
+// --- Articles ---
+const mapArticleRecord = (record: Record<string, any>): Article => ({
     id: record.id,
     title: record.title,
     subtitle: record.subtitle ?? record.excerpt ?? '',
-    category: record.category ?? 'Histoire Royale',
+    category: (record.category ?? 'Histoire Royale') as ArticleCategory,
     readTime: record.read_time ?? '',
     author: record.author ?? { name: 'AFAC AHEAD', role: 'Rédaction', avatar: '' },
     publishDate: record.publish_date ?? record.created_at ?? '',
     coverImage: record.coverImage ?? record.cover_image_url ?? record.cover_image ?? '',
     leadParagraph: record.leadParagraph ?? record.lead_paragraph ?? record.excerpt ?? '',
-    content: Array.isArray(record.content) ? record.content : [record.content ?? ''],
+    content: Array.isArray(record.content)
+      ? record.content
+      : typeof record.content === 'string'
+        ? record.content.split(/\n{2,}/).map((paragraph: string) => paragraph.trim()).filter(Boolean)
+        : [],
     historicalHighlights: record.historical_highlights ?? [],
     historicalEra: record.historical_era ?? '',
     region: record.region ?? '',
     relatedFabric: record.related_fabric,
     tags: record.tags ?? [],
-  }));
+  });
+
+const parseArticlesResponse = async (response: Response, errorMessage: string): Promise<Article[]> => {
+  if (!response.ok) {
+    const errorResult = await response.json().catch(() => ({}));
+    throw new Error(errorResult.error ?? errorMessage);
+  }
+  const records = await response.json();
+  return records.map(mapArticleRecord);
 };
 
-export const createArticle = async (articleData: any) => {
+export const fetchArticles = async (): Promise<Article[]> => {
+  const response = await fetch(`${API_URL}/articles`);
+  return parseArticlesResponse(response, 'Erreur lors de la récupération des articles');
+};
+
+export const fetchAdminArticles = async (): Promise<Article[]> => {
+  const response = await adminFetch(`${API_URL}/articles/admin`, {
+    headers: adminHeaders(),
+  });
+  return parseArticlesResponse(response, 'Erreur lors de la récupération des articles administratifs');
+};
+
+export const createArticle = async (articleData: CreateArticleInput) => {
   const headers = { 'Content-Type': 'application/json', ...adminHeaders() };
 
   const response = await adminFetch(`${API_URL}/articles`, {
@@ -116,7 +147,8 @@ export const updateArticle = async (id: string, articleData: any) => {
     body: JSON.stringify(articleData),
   });
   if (!response.ok) {
-    throw new Error('Erreur lors de la mise à jour de l\'article');
+    const errorResult = await response.json().catch(() => ({}));
+    throw new Error(errorResult.error ?? 'Erreur lors de la mise à jour de l\'article');
   }
   return response.json();
 };

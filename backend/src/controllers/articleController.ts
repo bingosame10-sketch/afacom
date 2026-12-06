@@ -1,5 +1,39 @@
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
+
+const articleCategories = [
+  'Histoire Royale',
+  'Peuples & Civilisations',
+  'Diaspora & Identité',
+  'Art & Artisanat',
+  'Figures Historiques',
+] as const;
+
+const normalizeParagraphs = (value: unknown): string[] => {
+  const paragraphs = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(/\r?\n\s*\r?\n/)
+      : [];
+  return paragraphs
+    .filter((paragraph): paragraph is string => typeof paragraph === 'string')
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+};
+
+const toStringArray = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean)
+    : [];
+
+const slugify = (value: string): string =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'article';
 
 // Lister tous les articles
 export async function listArticles(_request: Request, response: Response) {
@@ -12,6 +46,7 @@ export async function listArticles(_request: Request, response: Response) {
     const { data, error } = await supabase
       .from('articles')
       .select('*')
+      .eq('published', true)
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -27,6 +62,31 @@ export async function listArticles(_request: Request, response: Response) {
   }
 }
 
+export async function listAdminArticles(_request: Request, response: Response) {
+  if (!supabase) {
+    response.status(503).json({ error: 'Supabase is not configured' });
+    return;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('articles')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Erreur Supabase lors du listing admin des articles :', error);
+      response.status(500).json({ error: error.message });
+      return;
+    }
+
+    response.json(data ?? []);
+  } catch (err: any) {
+    console.error('Erreur serveur lors du listing admin des articles :', err);
+    response.status(500).json({ error: err.message || 'Server error' });
+  }
+}
+
 // Créer un nouvel article
 export async function createArticle(request: Request, response: Response) {
   if (!supabase) {
@@ -35,59 +95,61 @@ export async function createArticle(request: Request, response: Response) {
   }
 
   try {
-    const body = request.body;
+    const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+      ? request.body as Record<string, unknown>
+      : {};
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const category = typeof body.category === 'string' ? body.category : 'Histoire Royale';
+    const subtitleValue = body.subtitle ?? body.excerpt ?? body.summary;
+    const subtitle = typeof subtitleValue === 'string' ? subtitleValue.trim() : '';
+    const leadValue = body.leadParagraph ?? body.lead_paragraph ?? body.summary ?? subtitle;
+    const leadParagraph = typeof leadValue === 'string' ? leadValue.trim() : '';
+    const content = normalizeParagraphs(body.content);
 
-    // Normalisation des champs pour correspondre aux 16 colonnes exactes de Supabase
-    const title = body.title;
-    const subtitle = body.subtitle ?? body.lead_paragraph ?? body.summary ?? '';
-    const category = body.category ?? 'Histoire Royale';
-    const read_time = body.read_time ?? body.readTime ?? '';
-    
-    // author est jsonb et non null
-    const author = body.author && typeof body.author === 'object'
-      ? body.author
-      : { name: 'AFACOM', role: 'Rédaction', avatar: '' };
-
-    const publish_date = body.publish_date ?? body.publishDate ?? null;
-    const cover_image = body.cover_image ?? body.coverImage ?? body.image_url ?? '';
-    const lead_paragraph = body.lead_paragraph ?? body.summary ?? body.subtitle ?? '';
-
-    // Formate les champs text[] en tableaux
-    const content = Array.isArray(body.content)
-      ? body.content
-      : [body.content || body.lead_paragraph || ''];
-
-    const historical_highlights = Array.isArray(body.historical_highlights)
-      ? body.historical_highlights
-      : Array.isArray(body.historicalHighlights)
-      ? body.historicalHighlights
-      : [];
-
-    const historical_era = body.historical_era ?? body.historicalEra ?? '';
-    const region = body.region ?? '';
-    const related_fabric = body.related_fabric ?? body.relatedFabric ?? '';
-
-    const tags = Array.isArray(body.tags) ? body.tags : [];
-
-    const payload: any = {
-      title,
-      subtitle,
-      category,
-      read_time,
-      author,
-      cover_image,
-      lead_paragraph,
-      content,
-      historical_highlights,
-      historical_era,
-      region,
-      related_fabric,
-      tags,
-    };
-
-    if (publish_date) {
-      payload.publish_date = publish_date;
+    if (!title) {
+      response.status(400).json({ error: 'Le titre de l’article est obligatoire.' });
+      return;
     }
+    if (!articleCategories.includes(category as (typeof articleCategories)[number])) {
+      response.status(400).json({ error: 'La catégorie de l’article est invalide.' });
+      return;
+    }
+    if (!leadParagraph || content.length === 0) {
+      response.status(400).json({ error: 'Le résumé et le contenu de l’article sont obligatoires.' });
+      return;
+    }
+
+    const coverImageValue = body.coverImage ?? body.cover_image ?? body.cover_image_url ?? body.image_url;
+    const coverImage = typeof coverImageValue === 'string' ? coverImageValue.trim() : '';
+    const authorValue = body.author;
+    const author = authorValue && typeof authorValue === 'object' && !Array.isArray(authorValue)
+      ? authorValue
+      : { name: 'AFACOM', role: 'Rédaction', avatar: '' };
+    const publishDateValue = body.publishDate ?? body.publish_date;
+    const publishDate = typeof publishDateValue === 'string' && publishDateValue
+      ? publishDateValue
+      : new Date().toISOString().slice(0, 10);
+    const words = `${leadParagraph} ${content.join(' ')}`.trim().split(/\s+/).length;
+
+    const payload = {
+      slug: `${slugify(title)}-${randomUUID().slice(0, 8)}`,
+      title,
+      excerpt: subtitle || leadParagraph,
+      category,
+      read_time: typeof body.readTime === 'string' ? body.readTime : `${Math.max(1, Math.ceil(words / 200))} min`,
+      author,
+      cover_image_url: coverImage,
+      lead_paragraph: leadParagraph,
+      content: content.join('\n\n'),
+      historical_highlights: toStringArray(body.historicalHighlights ?? body.historical_highlights),
+      historical_era: body.historicalEra ?? body.historical_era ?? '',
+      region: body.region ?? '',
+      related_fabric: body.relatedFabric ?? body.related_fabric ?? null,
+      tags: toStringArray(body.tags),
+      published: true,
+      publish_date: publishDate,
+      updated_at: new Date().toISOString(),
+    };
 
     const { data, error } = await supabase
       .from('articles')
@@ -100,7 +162,11 @@ export async function createArticle(request: Request, response: Response) {
       return;
     }
 
-    response.status(201).json(data ? data[0] : null);
+    if (!data?.[0]) {
+      response.status(500).json({ error: 'La création de l’article n’a retourné aucun résultat.' });
+      return;
+    }
+    response.status(201).json(data[0]);
   } catch (err: any) {
     console.error('Erreur serveur lors de la création de l\'article :', err);
     response.status(500).json({ error: err.message || 'Server error' });
@@ -116,13 +182,29 @@ export async function updateArticle(request: Request, response: Response) {
 
   try {
     const { id } = request.params;
-    const body = request.body;
+    const body = request.body && typeof request.body === 'object' && !Array.isArray(request.body)
+      ? request.body as Record<string, unknown>
+      : {};
 
-    const payload: any = {};
+    const payload: Record<string, unknown> = {};
 
-    if (body.title !== undefined) payload.title = body.title;
-    if (body.subtitle !== undefined) payload.subtitle = body.subtitle;
-    if (body.category !== undefined) payload.category = body.category;
+    if (body.title !== undefined) {
+      if (typeof body.title !== 'string' || !body.title.trim()) {
+        response.status(400).json({ error: 'Le titre de l’article est invalide.' });
+        return;
+      }
+      payload.title = body.title.trim();
+    }
+    if (body.subtitle !== undefined || body.excerpt !== undefined) {
+      payload.excerpt = body.subtitle ?? body.excerpt;
+    }
+    if (body.category !== undefined) {
+      if (typeof body.category !== 'string' || !articleCategories.includes(body.category as (typeof articleCategories)[number])) {
+        response.status(400).json({ error: 'La catégorie de l’article est invalide.' });
+        return;
+      }
+      payload.category = body.category;
+    }
     if (body.read_time !== undefined || body.readTime !== undefined) {
       payload.read_time = body.read_time ?? body.readTime;
     }
@@ -130,18 +212,23 @@ export async function updateArticle(request: Request, response: Response) {
     if (body.publish_date !== undefined || body.publishDate !== undefined) {
       payload.publish_date = body.publish_date ?? body.publishDate;
     }
-    if (body.cover_image !== undefined || body.coverImage !== undefined || body.image_url !== undefined) {
-      payload.cover_image = body.cover_image ?? body.coverImage ?? body.image_url;
+    if (body.cover_image !== undefined || body.coverImage !== undefined || body.cover_image_url !== undefined || body.image_url !== undefined) {
+      payload.cover_image_url = body.coverImage ?? body.cover_image_url ?? body.cover_image ?? body.image_url;
     }
-    if (body.lead_paragraph !== undefined || body.summary !== undefined) {
-      payload.lead_paragraph = body.lead_paragraph ?? body.summary;
+    if (body.lead_paragraph !== undefined || body.leadParagraph !== undefined || body.summary !== undefined) {
+      payload.lead_paragraph = body.leadParagraph ?? body.lead_paragraph ?? body.summary;
     }
     if (body.content !== undefined) {
-      payload.content = Array.isArray(body.content) ? body.content : [body.content];
+      const paragraphs = normalizeParagraphs(body.content);
+      if (paragraphs.length === 0) {
+        response.status(400).json({ error: 'Le contenu de l’article ne peut pas être vide.' });
+        return;
+      }
+      payload.content = paragraphs.join('\n\n');
     }
     if (body.historical_highlights !== undefined || body.historicalHighlights !== undefined) {
       const hh = body.historical_highlights ?? body.historicalHighlights;
-      payload.historical_highlights = Array.isArray(hh) ? hh : [];
+      payload.historical_highlights = toStringArray(hh);
     }
     if (body.historical_era !== undefined || body.historicalEra !== undefined) {
       payload.historical_era = body.historical_era ?? body.historicalEra;
@@ -151,8 +238,14 @@ export async function updateArticle(request: Request, response: Response) {
       payload.related_fabric = body.related_fabric ?? body.relatedFabric;
     }
     if (body.tags !== undefined) {
-      payload.tags = Array.isArray(body.tags) ? body.tags : [];
+      payload.tags = toStringArray(body.tags);
     }
+    if (body.published !== undefined) payload.published = body.published === true;
+    if (Object.keys(payload).length === 0) {
+      response.status(400).json({ error: 'Aucune modification à enregistrer.' });
+      return;
+    }
+    payload.updated_at = new Date().toISOString();
 
     const { data, error } = await supabase
       .from('articles')
@@ -166,7 +259,11 @@ export async function updateArticle(request: Request, response: Response) {
       return;
     }
 
-    response.json(data ? data[0] : null);
+    if (!data?.[0]) {
+      response.status(404).json({ error: 'Article introuvable.' });
+      return;
+    }
+    response.json(data[0]);
   } catch (err: any) {
     console.error('Erreur serveur lors de la mise à jour de l\'article :', err);
     response.status(500).json({ error: err.message || 'Server error' });
@@ -183,14 +280,20 @@ export async function deleteArticle(request: Request, response: Response) {
   try {
     const { id } = request.params;
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('articles')
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .select('id');
 
     if (error) {
       console.error('Erreur Supabase à la suppression de l\'article :', error);
       response.status(500).json({ error: error.message });
+      return;
+    }
+
+    if (!data?.length) {
+      response.status(404).json({ error: 'Article introuvable.' });
       return;
     }
 

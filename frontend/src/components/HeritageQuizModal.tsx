@@ -9,7 +9,7 @@ interface HeritageQuizModalProps {
   fabrics: FashionFabric[];
   questions: Array<{
     question: string;
-    options: Array<{ label: string; fabric: string }>;
+    options: Array<{ label: string; fabric: string; region?: string }>;
   }>;
 }
 
@@ -139,7 +139,7 @@ export const HeritageQuizModal: React.FC<HeritageQuizModalProps> = ({
                       {option.label}
                     </div>
                     <span className="text-[11px] text-[#7C746C] font-mono mt-0.5 block">
-                      Région : {option.region}
+                      Région : {option.region ?? 'Afrique'}
                     </span>
                   </div>
                   <ArrowRight className="w-4 h-4 text-[#7C746C] group-hover:text-[#002395] group-hover:translate-x-1 transition-all shrink-0" />
