@@ -89,7 +89,7 @@ const mapArticleRecord = (record: Record<string, any>): Article => ({
     readTime: record.read_time ?? '',
     author: record.author ?? { name: 'AFAC AHEAD', role: 'Rédaction', avatar: '' },
     publishDate: record.publish_date ?? record.created_at ?? '',
-    coverImage: record.coverImage ?? record.cover_image_url ?? record.cover_image ?? '',
+    coverImage: record.coverImage ?? record.cover_image_url ?? record.cover_image ?? record.image_url ?? '',
     leadParagraph: record.leadParagraph ?? record.lead_paragraph ?? record.excerpt ?? '',
     content: Array.isArray(record.content)
       ? record.content

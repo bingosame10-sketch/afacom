@@ -46,7 +46,6 @@ export async function listArticles(_request: Request, response: Response) {
     const { data, error } = await supabase
       .from('articles')
       .select('*')
-      .eq('published', true)
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -131,7 +130,24 @@ export async function createArticle(request: Request, response: Response) {
       : new Date().toISOString().slice(0, 10);
     const words = `${leadParagraph} ${content.join(' ')}`.trim().split(/\s+/).length;
 
-    const payload = {
+    const legacyPayload = {
+      title,
+      subtitle: subtitle || leadParagraph,
+      category,
+      read_time: typeof body.readTime === 'string' ? body.readTime : `${Math.max(1, Math.ceil(words / 200))} min`,
+      author,
+      publish_date: publishDate,
+      cover_image: coverImage,
+      lead_paragraph: leadParagraph,
+      content,
+      historical_highlights: toStringArray(body.historicalHighlights ?? body.historical_highlights),
+      historical_era: body.historicalEra ?? body.historical_era ?? '',
+      region: body.region ?? '',
+      related_fabric: body.relatedFabric ?? body.related_fabric ?? '',
+      tags: toStringArray(body.tags),
+    };
+
+    const modernPayload = {
       slug: `${slugify(title)}-${randomUUID().slice(0, 8)}`,
       title,
       excerpt: subtitle || leadParagraph,
@@ -151,10 +167,19 @@ export async function createArticle(request: Request, response: Response) {
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('articles')
-      .insert([payload])
+      .insert([legacyPayload])
       .select();
+
+    if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+      const modernResult = await supabase
+        .from('articles')
+        .insert([modernPayload])
+        .select();
+      data = modernResult.data;
+      error = modernResult.error;
+    }
 
     if (error) {
       console.error('Erreur Supabase à la création de l\'article :', error);

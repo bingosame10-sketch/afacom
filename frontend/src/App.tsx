@@ -48,9 +48,13 @@ export default function App() {
         fetchProducts(),
       ]);
       if (results[0].status === 'fulfilled') setArticles(results[0].value);
+      else console.error('Erreur lors du chargement des articles :', results[0].reason);
       if (results[1].status === 'fulfilled') setBannerImages(results[1].value);
+      else console.error('Erreur lors du chargement de la bannière :', results[1].reason);
       if (results[2].status === 'fulfilled') setFashionItems(results[2].value);
+      else console.error('Erreur lors du chargement des contenus mode :', results[2].reason);
       if (results[3].status === 'fulfilled') setProducts(results[3].value);
+      else console.error('Erreur lors du chargement des produits :', results[3].reason);
     } catch (error) {
       console.error('Erreur :', error);
     } finally {

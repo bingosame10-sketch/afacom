@@ -15,10 +15,18 @@ create table if not exists articles (
   region text not null default '',
   related_fabric text,
   tags text[] not null default '{}',
-  published boolean not null default false,
+  published boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table articles add column if not exists slug text;
+update articles
+set slug = lower(regexp_replace(coalesce(title, 'article'), '[^a-zA-Z0-9]+', '-', 'g')) || '-' || left(id::text, 8)
+where slug is null or slug = '';
+alter table articles alter column slug set not null;
+create unique index if not exists articles_slug_key on articles (slug);
+alter table articles add column if not exists published boolean not null default true;
 
 alter table articles add column if not exists category text not null default 'Histoire Royale';
 alter table articles add column if not exists read_time text not null default '';
