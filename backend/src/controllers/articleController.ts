@@ -46,7 +46,9 @@ export async function listArticles(_request: Request, response: Response) {
     const { data, error } = await supabase
       .from('articles')
       .select('*')
-      .order('created_at', { ascending: false });
+      .eq('published', true)
+      .order('created_at', { ascending: false })
+      .limit(50);
 
     if (error) {
       console.error('Erreur Supabase lors du listing des articles :', error);
@@ -54,6 +56,7 @@ export async function listArticles(_request: Request, response: Response) {
       return;
     }
 
+    response.set('Cache-Control', 'public, max-age=30, s-maxage=60');
     response.json(data ?? []);
   } catch (err: any) {
     console.error('Erreur serveur lors du listing des articles :', err);

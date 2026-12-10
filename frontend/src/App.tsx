@@ -24,7 +24,6 @@ export default function App() {
   const [bannerImages, setBannerImages] = useState<string[]>([]);
   const [fashionItems, setFashionItems] = useState<FashionFabric[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
   const [activeReadingArticle, setActiveReadingArticle] = useState<Article | null>(null);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
@@ -39,27 +38,18 @@ export default function App() {
   const navigate = useNavigate();
 
   const loadData = async () => {
-    try {
-      setLoading(true);
-      const results = await Promise.allSettled([
-        fetchArticles(),
-        fetchBannerImages(),
-        fetchFashionItems(),
-        fetchProducts(),
-      ]);
-      if (results[0].status === 'fulfilled') setArticles(results[0].value);
-      else console.error('Erreur lors du chargement des articles :', results[0].reason);
-      if (results[1].status === 'fulfilled') setBannerImages(results[1].value);
-      else console.error('Erreur lors du chargement de la bannière :', results[1].reason);
-      if (results[2].status === 'fulfilled') setFashionItems(results[2].value);
-      else console.error('Erreur lors du chargement des contenus mode :', results[2].reason);
-      if (results[3].status === 'fulfilled') setProducts(results[3].value);
-      else console.error('Erreur lors du chargement des produits :', results[3].reason);
-    } catch (error) {
-      console.error('Erreur :', error);
-    } finally {
-      setLoading(false);
-    }
+    void fetchArticles()
+      .then(setArticles)
+      .catch((error) => console.error('Erreur lors du chargement des articles :', error));
+    void fetchBannerImages()
+      .then(setBannerImages)
+      .catch((error) => console.error('Erreur lors du chargement de la bannière :', error));
+    void fetchFashionItems()
+      .then(setFashionItems)
+      .catch((error) => console.error('Erreur lors du chargement des contenus mode :', error));
+    void fetchProducts()
+      .then(setProducts)
+      .catch((error) => console.error('Erreur lors du chargement des produits :', error));
   };
 
   useEffect(() => {
@@ -176,9 +166,7 @@ export default function App() {
               />
 
               <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8">
-                {loading ? (
-                  <div className="min-h-[240px] flex items-center justify-center text-sm text-[#7C746C]">Chargement...</div>
-                ) : renderPublicContent()}
+                {renderPublicContent()}
               </main>
 
               <Footer setActiveTab={changeTab} onOpenQuiz={() => setIsQuizOpen(true)} onOpenBespoke={() => setIsBespokeOpen(true)} />
